@@ -316,21 +316,22 @@ func openCallAudio(managed bool) (*callAudio, error) {
 	a.ensureAudible()
 	go a.alignEchoReference()
 	// Earpiece first, like a phone call - the speakerphone is a toggle.
-	// Route Manager when the device has an earpiece route, sink port
-	// otherwise (RooTelegram's way)
+	// Do NOT use org.nemomobile.Route.Manager.Prefer("earpiece", ...) here:
+	// on the Jolla Phone (2026) that switches droid_card.primary into the
+	// "voicecall" profile, whose capture path is the idle modem uplink, so
+	// every recording stream in the system receives digital silence for the
+	// whole call (measured: parec rms 134 -> 2.2 with the profile active).
+	// Switching the sink port directly keeps the card in "default" and the
+	// microphone alive.
 	if managed {
 		// voicecall-manager's playback manager owns the route while the
 		// system call UI runs the call - two hands on the switch would
 		// only fight each other
 		fmt.Println("📞 audio routing left to voicecall-manager (plugin present)")
-	} else {
-		a.routeType = earpieceRouteType()
-		if a.routeType != 0 {
-			if preferEarpiece(a.routeType, true) == nil {
-				a.routeOn = true
-			}
-		} else if a.earpiecePort != "" {
-			a.setPort(a.earpiecePort)
+	} else if a.earpiecePort != "" {
+		if err := a.setPort(a.earpiecePort); err == nil {
+			a.routeOn = false
+			fmt.Printf("📞 earpiece routed via sink port %q (Route.Manager avoided: keeps droid card in default profile)\n", a.earpiecePort)
 		}
 	}
 	fmt.Printf("📞 audio up: sink=%q earpiece=%q speaker=%q restore=%q routeType=%d managed=%v\n",
