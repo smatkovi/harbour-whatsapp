@@ -1,5 +1,3 @@
-//go:build !meego
-
 package main
 
 import (
@@ -23,6 +21,7 @@ const (
 	SECRET_KEY_NAME = "encryptionkey" // rein alphanumerisch (SQLCipher-Plugin-Regel)
 	DEFAULT_PLUGIN  = "org.sailfishos.secrets.plugin.encryptedstorage.sqlcipher"
 
+	USER_INTERACTION_PREVENT  = 0
 	USER_INTERACTION_SYSTEM   = 2
 	DEVICE_LOCK_KEEP_UNLOCKED = 0
 	ACCESS_CONTROL_OWNER_ONLY = 0
@@ -370,7 +369,7 @@ func (s *SailfishSecrets) StoreSecret(name string, data []byte) error {
 
 	secret := secretPayload{secretId, data, map[string]dbus.Variant{}}
 
-	body, err := s.callWithTimeout("setSecret", 10*time.Second, secret, emptyUIParams(), dbEnum{int32(USER_INTERACTION_SYSTEM)}, "")
+	body, err := s.callWithTimeout("setSecret", 10*time.Second, secret, emptyUIParams(), dbEnum{int32(USER_INTERACTION_PREVENT)}, "")
 	if err != nil {
 		return fmt.Errorf("couldn't store key: %w", err)
 	}
@@ -385,14 +384,33 @@ func (s *SailfishSecrets) RetrieveSecret(name string) ([]byte, error) {
 		return nil, fmt.Errorf("not available")
 	}
 
+	// Zuerst ohne jede Nutzerinteraktion versuchen. Die Collection ist mit
+	// DEVICE_LOCK_KEEP_UNLOCKED angelegt, ein Schluessel braucht nach dem
+	// Hochfahren also keine Bestaetigung. Erlaubt man trotzdem System-
+	// Interaktion, laesst der Daemon den Password Agent verifizieren - und
+	// auf Geraeten, wo der das nicht kann (Feldbericht vom Motorola-Edge-
+	// 30-Neo-Port: errorCode=11, "Password Agent was unable to verify the
+	// authenticity of the user"), scheitert das Lesen, obwohl der
+	// Schluessel da ist und ohne Nachfrage herausgegeben werden koennte.
 	body, err := s.callWithTimeout("getSecret", 10*time.Second,
 		secretIdentifier{name, s.collectionName, s.pluginName},
-		dbEnum{int32(USER_INTERACTION_SYSTEM)}, "")
+		dbEnum{int32(USER_INTERACTION_PREVENT)}, "")
 	if err != nil {
 		return nil, err
 	}
-	if rerr := checkResult(body, "getSecret"); rerr != nil {
-		return nil, rerr
+	rerr := checkResult(body, "getSecret")
+	if rerr != nil {
+		// Nur wenn es ohne Interaktion nicht geht, den Dialogweg nehmen
+		fmt.Printf("🔐 getSecret without interaction failed (%v) - retrying with system prompt\n", rerr)
+		body, err = s.callWithTimeout("getSecret", 10*time.Second,
+			secretIdentifier{name, s.collectionName, s.pluginName},
+			dbEnum{int32(USER_INTERACTION_SYSTEM)}, "")
+		if err != nil {
+			return nil, err
+		}
+		if rerr2 := checkResult(body, "getSecret"); rerr2 != nil {
+			return nil, rerr2
+		}
 	}
 	if len(body) >= 2 {
 		if secret, ok := body[1].([]interface{}); ok && len(secret) >= 2 {

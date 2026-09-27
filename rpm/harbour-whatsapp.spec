@@ -1,5 +1,5 @@
 Name:       harbour-whatsapp
-Version:    0.9.307
+Version:    0.9.309
 Release:    1
 Summary:    WhatsApp Client for Sailfish OS
 License:    MIT
@@ -202,6 +202,26 @@ if [ "$1" = "0" ]; then
 fi
 
 %changelog
+* Sun Sep 27 2026 smatkovi <smatkovi@users.noreply.github.com> 0.9.309-1
+- whatsmeow updated to 45cfce0 (2026-09-27), 22 commits: protocol version
+  raised to v1047769893, stateless pkmsgs and root secret distribute
+  messages handled correctly, participant_pn preferred when resolving alt
+  JIDs, both message IDs tried when decrypting bot messages, nil check on
+  sticker pack downloads, a missing return in qrchan, and structs for
+  rich response JSON.
+
+* Fri Sep 04 2026 smatkovi <smatkovi@users.noreply.github.com> 0.9.308-1
+- Reading the database key no longer invites a password prompt. The
+  collection is created with DEVICE_LOCK_KEEP_UNLOCKED, so the key needs
+  no confirmation after a reboot - but allowing system interaction let
+  the daemon verify the user through the password agent anyway, and on
+  ports where that agent cannot verify (field report from the Motorola
+  Edge 30 Neo port: errorCode=11, "Password Agent was unable to verify
+  the authenticity of the user") the read failed although the key was
+  there and could have been handed out unprompted. Reads and writes now
+  ask without interaction first and only fall back to the system prompt
+  if that is refused, with the fallback noted in the log.
+
 * Fri Sep 04 2026 smatkovi <smatkovi@users.noreply.github.com> 0.9.307-1
 - whatsmeow updated to 28bfe53 (2026-09-04): protocol version raised to
   v1046691727, a stream error is handled before reconnecting, own ID is

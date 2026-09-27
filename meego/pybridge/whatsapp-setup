@@ -53,6 +53,93 @@ konto_suchen() {
     mc-tool list 2>/dev/null | grep "^$1" | head -n 1
 }
 
+# libaccounts-Kennung, die schon auf dieses Telepathy-Konto zeigt, oder leer.
+# Nach der tmc-uid zu suchen ist genauer als nach dem Anbieter: von "sip"
+# gibt es auf diesem Geraet zwei (WhatsApp und Telegram), und nur einer
+# davon gehoert hierher.
+ag_id_tmc() {
+    python -c "
+import sqlite3
+try:
+    c = sqlite3.connect('$DB')
+    r = [x[0] for x in c.execute(
+        \"select account from Settings where key='tmc-uid' and value=?\", ('$1',))]
+    print r[0] if r else ''
+except Exception:
+    print ''
+" 2>/dev/null
+}
+
+# --- Eintrag in der Kontoverwaltung ----------------------------------------
+# Ein Telepathy-Konto allein steht in den Einstellungen nicht: die
+# Kontoverwaltung liest libaccounts (~/.accounts/accounts.db), mc-tool
+# schreibt aber ins Keyfile. Bisher fehlte dieser Schritt fuer die
+# Anrufkonten -- sie liefen, waren aber unsichtbar.
+#
+# Warum direkt in die Datenbank und nicht mit ag-tool: ag-tool antwortet auf
+# diesen Geraeten auf jeden Aufruf mit "Unable to process the request",
+# auch auf list-accounts. Es ist schlicht nicht brauchbar.
+#
+# Idempotent und vorsichtig: gibt es schon eine Zeile mit dieser tmc-uid,
+# passiert nichts. Ein fremdes Konto wird nie angefasst -- es wird immer ein
+# eigenes angelegt.
+#   $1 tmc-uid (Telepathy-Kontoname)   $2 Anzeigename
+#   $3 Benutzername/Adresse            $4 Passwort   $5.. parameters/-Paare
+in_einstellungen() {
+    [ -n "$1" ] || return 0
+    TMC=$1; ANZEIGE=$2; ADRESSE=$3; PASSWORT=$4
+    shift 4
+    PARAM=$*
+    AUSGABE=$(TMC="$TMC" ANZEIGE="$ANZEIGE" ADRESSE="$ADRESSE" \
+              PASSWORT="$PASSWORT" PARAM="$PARAM" DB="$DB" python -c '
+import os, sqlite3, shutil, time, sys
+db = os.environ["DB"]; tmc = os.environ["TMC"]
+c = sqlite3.connect(db)
+if c.execute("select account from Settings where key=? and value=?",
+             ("tmc-uid", tmc)).fetchone():
+    print "besteht schon"; sys.exit(0)
+d = c.execute("select id from Services where name=?", ("sip",)).fetchone()
+if not d:
+    print "kein Dienst sip"; sys.exit(0)
+d = d[0]
+shutil.copy(db, db + ".vor-" + time.strftime("%Y%m%d-%H%M%S"))
+kid = c.execute("insert into Accounts (name, provider, enabled) values (?,?,1)",
+                (os.environ["ANZEIGE"], "sip")).lastrowid
+z = [(kid, 0, "name", "s", os.environ["ANZEIGE"]),
+     (kid, 0, "username", "s", os.environ["ADRESSE"]),
+     (kid, 0, "password", "s", os.environ["PASSWORT"]),
+     (kid, 0, "enabled", "b", "1"),
+     (kid, d, "enabled", "b", "1"),
+     (kid, d, "tmc-uid", "s", tmc),
+     (kid, d, "Nickname", "s", os.environ["ADRESSE"]),
+     (kid, d, "NormalizedName", "s", "sip:" + os.environ["ADRESSE"]),
+     (kid, d, "Icon", "s", "im-sip"),
+     (kid, d, "ConnectAutomatically", "s", "true"),
+     (kid, d, "AutomaticPresenceType", "s", "2"),
+     (kid, d, "AutomaticPresenceStatus", "s", "available")]
+for paar in os.environ["PARAM"].split():
+    schluessel, _, wert = paar.partition("=")
+    typ = "u" if schluessel in ("port", "stun-port") else "s"
+    z.append((kid, d, "parameters/" + schluessel, typ, wert))
+c.executemany("insert into Settings (account,service,key,type,value)"
+              " values (?,?,?,?,?)", z)
+c.commit()
+print "Konto %d angelegt" % kid
+' 2>&1)
+    case "$AUSGABE" in
+        "besteht schon"*) : ;;
+        "Konto "*)
+            # Als root angelegte Zeilen duerfen die Datei nicht root gehoeren lassen.
+            [ "$(id -u)" = "0" ] && chown user:users "$DB" "$DB-wal" "$DB-shm" 2>/dev/null
+            ;;
+        *)  echo "  Eintrag in der Kontoverwaltung nicht moeglich: $AUSGABE" >&2
+            echo "  (aus einem postinst heraus sperrt Aegis den Zugriff -- das Skript" >&2
+            echo "   holt es nach, sobald es aus der Sitzung heraus laeuft)" >&2
+            return 0 ;;
+    esac
+    echo "  Kontoverwaltung: $AUSGABE"
+}
+
 # Letzte libaccounts-Kennung zu einem Anbieter, oder leer.
 ag_id() {
     python -c "
@@ -106,7 +193,8 @@ add)
     fi
 
     # --- Anrufe ---------------------------------------------------------
-    if [ -n "$(konto_suchen sofiasip/sip/whatsapp_40whatsapp)" ]; then
+    SIP=$(konto_suchen sofiasip/sip/whatsapp_40whatsapp)
+    if [ -n "$SIP" ]; then
         echo "whatsapp-setup: SIP-Konto besteht schon"
     else
         mc-tool add sofiasip/sip WhatsApp-Anrufe \
@@ -130,14 +218,22 @@ add)
             echo "whatsapp-setup: SIP-Konto konnte nicht angelegt werden" >&2
         fi
     fi
+    # Auch das Anrufkonto gehoert in die Kontoverwaltung -- bisher stand es
+    # nur im Telepathy-Speicher und war in den Einstellungen unsichtbar.
+    in_einstellungen "$SIP" "WhatsApp-Anrufe" whatsapp@whatsapp.local whatsapp \
+        auth-user=whatsapp proxy-host=127.0.0.1 transport=udp port=5060 \
+        keepalive-mechanism=options loose-routing=true \
+        discover-binding=false discover-stun=false stun-port=3478
     ;;
 
 remove)
     # Nur die eigenen. Ein SIP-Konto, das jemand anders angelegt hat,
     # bleibt unangetastet -- deshalb der enge Namensvergleich.
+    SIP_WEG=""
     for muster in pybridge/whatsapp/ sofiasip/sip/whatsapp_40whatsapp; do
         KONTO=$(konto_suchen "$muster")
         if [ -n "$KONTO" ]; then
+            case "$KONTO" in sofiasip/*) SIP_WEG="$SIP_WEG $KONTO";; esac
             mc-tool remove "$KONTO" >/dev/null 2>&1 || true
             echo "whatsapp-setup: $KONTO entfernt"
         fi
@@ -147,6 +243,15 @@ remove)
         ag-tool delete-account "$ID" >/dev/null 2>&1 || true
         echo "whatsapp-setup: libaccounts-Eintrag $ID entfernt"
     fi
+    # Der SIP-Eintrag wird ueber die tmc-uid gesucht: ein zweites
+    # sip-Konto (Telegram) darf dabei nicht mit weggeraeumt werden.
+    for muster in $SIP_WEG; do
+        SID=$(ag_id_tmc "$muster")
+        if [ -n "$SID" ]; then
+            ag-tool delete-account "$SID" >/dev/null 2>&1 || true
+            echo "whatsapp-setup: libaccounts-Eintrag $SID (Anrufe) entfernt"
+        fi
+    done
     pkill -f whatsapp_daemon.py >/dev/null 2>&1 || true
     ;;
 
