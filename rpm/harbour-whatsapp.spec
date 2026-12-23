@@ -1,5 +1,5 @@
 Name:       harbour-whatsapp
-Version:    0.9.307
+Version:    0.9.308
 Release:    1
 Summary:    WhatsApp Client for Sailfish OS
 License:    MIT
@@ -69,7 +69,6 @@ cp -r %{_sourcedir}/qml/* %{buildroot}/usr/share/harbour-whatsapp/qml/
 # Desktop file
 mkdir -p %{buildroot}/usr/share/applications
 install -m 644 %{_sourcedir}/harbour-whatsapp.desktop %{buildroot}/usr/share/applications/
-echo %{version} > %{buildroot}/usr/share/harbour-whatsapp/VERSION
 install -m 644 %{_sourcedir}/harbour-whatsapp-daemon.desktop %{buildroot}/usr/share/applications/
 # Eigene Datei fuer den Freigabe-Eintrag: die Hauptdatei ist
 # config(noreplace) und wird bei Updates NICHT ersetzt - alles Neue muesste
@@ -97,7 +96,6 @@ cp -r %{_sourcedir}/icons/hicolor/* %{buildroot}/usr/share/icons/hicolor/
 /usr/lib/systemd/user/harbour-whatsapp-daemon.service
 /usr/share/applications/harbour-whatsapp-daemon.desktop
 /usr/share/applications/harbour-whatsapp-share.desktop
-/usr/share/harbour-whatsapp/VERSION
 /usr/bin/harbour-whatsapp-daemon
 
 %post
@@ -202,6 +200,10 @@ if [ "$1" = "0" ]; then
 fi
 
 %changelog
+* Wed Dec 23 2026 stoefelz 0.9.308-1
+- Update whatsmeow to 64f7de6 (protocol v1060380832).
+- Adapt contact blocking to the updated whatsmeow API.
+
 * Fri Sep 04 2026 smatkovi <smatkovi@users.noreply.github.com> 0.9.307-1
 - whatsmeow updated to 28bfe53 (2026-09-04): protocol version raised to
   v1046691727, a stream error is handled before reconnecting, own ID is
