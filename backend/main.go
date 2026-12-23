@@ -4596,7 +4596,7 @@ func main() {
 		if action == "unblock" {
 			act = events.BlocklistChangeActionUnblock
 		}
-		if _, err := client.UpdateBlocklist(ctx, types.NewJID(jidStr, types.DefaultUserServer), act); err != nil {
+		if _, err := client.UpdateBlocklist(ctx, types.NewJID(jidStr, types.DefaultUserServer), act, ""); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}

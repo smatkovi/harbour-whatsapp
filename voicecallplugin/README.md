@@ -7,10 +7,13 @@ loopback HTTP API (`/events`, `/call/state`, `/call/*`). The backend detects
 the plugin by the `X-WhatsApp-Voicecall-Plugin` request header and then
 leaves ringing and audio routing to the call engine.
 
-Build with the Sailfish SDK (coderus platform SDK container works):
+From the repository root, run `./build-sdk.sh aarch64` to build the plugin
+and the app for aarch64. The RPMs are written to `RPMS/aarch64/`.
+
+To build only the plugin with the Sailfish SDK:
 
     cd voicecallplugin
-    mb2 -t SailfishOS-5.2.0.17-aarch64 build
+    sfdk -c target=SailfishOS-5.1.0.11-aarch64 build
     # RPM lands in RPMS/
 
 The plugin ships the public voicecall headers (LGPL 2.1, from

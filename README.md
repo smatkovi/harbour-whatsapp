@@ -32,53 +32,36 @@ old unencrypted database is found.
 
 ## Building from source
 
-### A) On the Sailfish device itself
+### Sailfish SDK
 
-Go 1.26+ is not in the Jolla repos, but community repositories carry it.
-With the Rikudou_Sennin OpenRepos repository enabled (via Storeman):
-
-```bash
-# Toolchain + build dependencies
-devel-su zypper in --repo openrepos-Rikudou_Sennin go
-devel-su pkcon install gcc sqlcipher-devel rpm-build
-
-git clone https://github.com/smatkovi/harbour-whatsapp.git
-cd harbour-whatsapp
-./build.sh
-
-devel-su rpm -U ~/rpmbuild/RPMS/$(uname -m)/harbour-whatsapp-*.rpm
-```
-
-This builds the backend dynamically against the device's SQLCipher.
-
-### B) Cross-compiling on a Linux desktop (recommended)
-
-Produces fully static backend binaries - no runtime dependencies on the
-device beyond a stock Sailfish OS:
+Use a Linux x86-64 host with Go 1.26+, `sfdk` and a checkout in the SDK
+workspace. Default tooling is `SailfishOS-5.1.0.11`.
 
 ```bash
-# Debian/Ubuntu example
-sudo apt install golang gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf rpm
-
-git clone https://github.com/smatkovi/harbour-whatsapp.git
-cd harbour-whatsapp/backend
-
-VERSION=$(grep '^Version:' ../rpm/harbour-whatsapp.spec | awk '{print $2}')
-
-# aarch64 (64-bit devices)
-CGO_ENABLED=1 GOOS=linux GOARCH=arm64 CC=aarch64-linux-gnu-gcc \
-  go build -tags netgo,osusergo \
-  -ldflags "-s -w -X main.version=$VERSION -linkmode external -extldflags '-static'" \
-  -o wa-backend .
-
-# armv7hl (32-bit devices): GOARCH=arm GOARM=7 CC=arm-linux-gnueabihf-gcc
-
-# Then package (see rpm/harbour-whatsapp.spec; sources are the wa-backend
-# binary plus qml/, start_backend.py, harbour-whatsapp.desktop, icons/)
+./build-sdk.sh          # aarch64, armv7hl, i486
+./build-sdk.sh aarch64  # app and voicecall plugin
 ```
 
-The committed `go.sum` makes builds reproducible - a fresh clone compiles
-without running `go mod tidy` first.
+The script installs `glibc-static` in the selected targets and builds statically
+linked backends. RPMs land in `RPMS/<arch>/`.
+`SFDK` overrides the executable path and `SAILFISH_TOOLING` selects a different
+installed tooling. App and backend versions come from `rpm/harbour-whatsapp.spec`.
+
+### Native build on Sailfish
+
+Requires Go 1.26+, `gcc` and `rpm-build`.
+
+```bash
+./build.sh  # app RPM in ~/rpmbuild/RPMS/
+```
+
+### Backend checks
+
+```bash
+cd backend
+go test -mod=readonly ./...
+go vet -mod=readonly ./...
+```
 
 ## Structure
 ```
@@ -96,6 +79,7 @@ harbour-whatsapp-src/
 │   └── harbour-whatsapp.spec
 ├── harbour-whatsapp.desktop
 ├── build.sh
+├── build-sdk.sh
 └── README.md
 ```
 

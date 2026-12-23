@@ -1,46 +1,31 @@
 #!/bin/bash
-set -e
+set -eu
 
-echo "=== Building WhatsApp for Sailfish OS ==="
+source_dir=$(cd "$(dirname "$0")" && pwd)
+spec="$source_dir/rpm/harbour-whatsapp.spec"
+output_dir=${RPM_OUTPUT_DIR:-"$HOME/rpmbuild/RPMS"}
+build_dir=$(mktemp -d)
+trap 'rm -rf -- "$build_dir"' EXIT
+mkdir -p "$build_dir/SOURCES" "$output_dir"
+output_dir=$(cd "$output_dir" && pwd)
 
-SRCDIR="$(pwd)"
-BUILDDIR="$HOME/rpmbuild"
-
-# Check if wa-backend exists, if not build it
-if [ ! -f "$SRCDIR/wa-backend" ]; then
-    echo "Building backend..."
-    cd backend
-    VERSION=$(grep '^Version:' ../rpm/harbour-whatsapp.spec | awk '{print $2}')
-    # Go aus dem PATH nehmen (z.B. zypper-Paket), Fallback auf /usr/local/go
-    GO_BIN="$(command -v go || echo /usr/local/go/bin/go)"
-    echo "Using $($GO_BIN version)"
-    CGO_CFLAGS="-I/usr/include/sqlcipher" \
-    CGO_LDFLAGS="-L/usr/lib64 -lsqlcipher" \
-    "$GO_BIN" build -ldflags "-X main.version=$VERSION" -o ../wa-backend .
-    cd ..
-    echo "✅ Backend built"
+if [ "${1:-}" = --backend ]; then
+    install -m 755 "${2:?--backend requires a path}" "$build_dir/SOURCES/wa-backend"
+    shift 2
+else
+    (
+        cd "$source_dir/backend"
+        version=$(awk '/^Version:/ {print $2}' "$spec")
+        CGO_ENABLED=1 go build -mod=readonly -trimpath \
+            -ldflags "-X main.version=$version" -o "$build_dir/SOURCES/wa-backend" .
+    )
 fi
 
-# Build RPM
-echo "Building RPM..."
+cp -r "$source_dir/qml" "$source_dir/icons" "$build_dir/SOURCES/"
+cp "$source_dir/start_backend.py" \
+    "$source_dir/harbour-whatsapp.desktop" \
+    "$source_dir/harbour-whatsapp-daemon.desktop" \
+    "$source_dir/harbour-whatsapp-share.desktop" \
+    "$source_dir/harbour-whatsapp-daemon.service" "$build_dir/SOURCES/"
 
-rm -rf "$BUILDDIR"
-mkdir -p "$BUILDDIR/BUILD"
-mkdir -p "$BUILDDIR/RPMS"
-mkdir -p "$BUILDDIR/SOURCES"
-mkdir -p "$BUILDDIR/SPECS"
-mkdir -p "$BUILDDIR/SRPMS"
-
-cp -r "$SRCDIR/qml" "$BUILDDIR/SOURCES/"
-cp "$SRCDIR/wa-backend" "$BUILDDIR/SOURCES/"
-cp "$SRCDIR/start_backend.py" "$BUILDDIR/SOURCES/"
-cp "$SRCDIR/harbour-whatsapp.desktop" "$BUILDDIR/SOURCES/"
-cp -r "$SRCDIR/icons" "$BUILDDIR/SOURCES/"
-cp "$SRCDIR/rpm/harbour-whatsapp.spec" "$BUILDDIR/SPECS/"
-
-cd "$BUILDDIR"
-rpmbuild -bb SPECS/harbour-whatsapp.spec
-
-echo ""
-echo "✅ RPM built:"
-find RPMS -name "*.rpm"
+rpmbuild -bb --define "_topdir $build_dir" --define "_rpmdir $output_dir" "$@" "$spec"
